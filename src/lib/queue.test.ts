@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest'
+import { newWordsLeftToday, pickNext } from './queue'
+import { newSkillCards } from './scheduler'
+import type { SkillCard, Word } from './types'
+
+const now = new Date('2026-12-07T09:00:00')
+
+function word(id: number, introducedAt?: number): Word {
+  return { id, listId: 1, german: `W${id}`, article: '', plural: '', meaning: `m${id}`, example: '', notes: '', introducedAt }
+}
+
+function cardDue(wordId: number, due: Date): SkillCard {
+  const [c] = newSkillCards(wordId, 1, due)
+  return { ...c, fsrs: { ...c.fsrs, due } }
+}
+
+describe('newWordsLeftToday', () => {
+  it('counts only words introduced since midnight', () => {
+    const yesterday = new Date('2026-12-06T20:00:00').getTime()
+    const today = new Date('2026-12-07T08:00:00').getTime()
+    const words = [word(1, yesterday), word(2, today), word(3, today), word(4)]
+    expect(newWordsLeftToday(words, 10, now)).toBe(8)
+    expect(newWordsLeftToday(words, 2, now)).toBe(0)
+  })
+})
+
+describe('pickNext', () => {
+  it('shows due reviews first, oldest first', () => {
+    const older = cardDue(1, new Date('2026-12-06T09:00:00'))
+    const newer = cardDue(2, new Date('2026-12-07T08:00:00'))
+    const next = pickNext({ cards: [newer, older], words: [word(1, 1), word(2, 1), word(3)], newPerDay: 10, now })
+    expect(next).toEqual({ kind: 'review', card: older })
+  })
+
+  it('introduces the next unseen word in list order when nothing is due', () => {
+    const next = pickNext({ cards: [], words: [word(1), word(2)], newPerDay: 10, now })
+    expect(next.kind).toBe('meet')
+    if (next.kind === 'meet') expect(next.word.id).toBe(1)
+  })
+
+  it('respects the daily new-word limit', () => {
+    const today = new Date('2026-12-07T08:00:00').getTime()
+    const words = [word(1, today), word(2, today), word(3)]
+    const next = pickNext({ cards: [], words, newPerDay: 2, now })
+    expect(next.kind).toBe('done')
+  })
+
+  it('learns ahead: shows a card due in a few minutes rather than ending', () => {
+    const soon = cardDue(1, new Date(now.getTime() + 5 * 60 * 1000))
+    const next = pickNext({ cards: [soon], words: [word(1, 1)], newPerDay: 0, now })
+    expect(next).toEqual({ kind: 'review', card: soon })
+  })
+
+  it('is done when the next card is far away, and says when', () => {
+    const tomorrow = new Date('2026-12-08T09:00:00')
+    const next = pickNext({ cards: [cardDue(1, tomorrow)], words: [word(1, 1)], newPerDay: 0, now })
+    expect(next).toEqual({ kind: 'done', nextDue: tomorrow })
+  })
+})
