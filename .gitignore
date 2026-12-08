@@ -27,3 +27,6 @@ dist-ssr
 data-private/
 .venv/
 __pycache__/
+
+# Design demos, local only
+preview/

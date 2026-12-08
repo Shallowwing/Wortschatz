@@ -1,13 +1,13 @@
-/** Import/export of word lists as CSV: german,article,plural,meaning,example,notes */
+/** Import/export of word lists as CSV: german,article,plural,meaning,example,notes,type,example_en */
 import Papa from 'papaparse'
 import type { Article, WordInput } from './types'
 
-export const CSV_COLUMNS = ['german', 'article', 'plural', 'meaning', 'example', 'notes'] as const
+export const CSV_COLUMNS = ['german', 'article', 'plural', 'meaning', 'example', 'notes', 'type', 'example_en'] as const
 
 export const CSV_TEMPLATE =
-  'german,article,plural,meaning,example,notes\n' +
-  'Tisch,der,Tische,table,Die Schlüssel liegen auf dem Tisch.,\n' +
-  'abfahren,,,to depart; to leave,Der Bus ist heute früh abgefahren.,"fährt ab, fuhr ab, ist abgefahren"\n'
+  'german,article,plural,meaning,example,notes,type,example_en\n' +
+  'Tisch,der,Tische,table,Die Schlüssel liegen auf dem Tisch.,,noun,The keys are on the table.\n' +
+  'abfahren,,,to depart; to leave,Der Bus ist heute früh abgefahren.,"fährt ab, fuhr ab, ist abgefahren",verb,The bus left early today.\n'
 
 export interface CsvRowError {
   /** 1-based line number in the file (header = line 1). */
@@ -62,6 +62,8 @@ export function parseWordCsv(text: string): CsvParseResult {
       meaning,
       example: get('example'),
       notes: get('notes'),
+      type: get('type').toLowerCase(),
+      exampleEn: get('example_en'),
     })
   })
   return { words, errors }
@@ -72,6 +74,7 @@ export function wordsToCsv(words: WordInput[]): string {
     words.map((w) => ({
       german: w.german, article: w.article, plural: w.plural,
       meaning: w.meaning, example: w.example, notes: w.notes,
+      type: w.type ?? '', example_en: w.exampleEn ?? '',
     })),
     { columns: [...CSV_COLUMNS], newline: '\n' },
   ) + '\n'

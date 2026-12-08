@@ -6,8 +6,11 @@ import Today from './screens/Today'
 import Session from './screens/Session'
 import Lists from './screens/Lists'
 import SettingsScreen from './screens/Settings'
+import MyWords from './screens/MyWords'
 
-export type View = 'today' | 'session' | 'lists' | 'settings'
+export type View = 'today' | 'session' | 'words' | 'lists' | 'settings'
+
+const NAV_LABEL = { today: 'Today', words: 'My words', lists: 'Lists', settings: 'Settings' }
 
 export default function App() {
   const [view, setView] = useState<View>('today')
@@ -40,9 +43,9 @@ export default function App() {
         <div className="brand">Wortschatz</div>
         {view !== 'session' && (
           <nav className="nav">
-            {(['today', 'lists', 'settings'] as const).map((v) => (
+            {(['today', 'words', 'lists', 'settings'] as const).map((v) => (
               <button key={v} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)}>
-                {v === 'today' ? 'Today' : v === 'lists' ? 'Lists' : 'Settings'}
+                {NAV_LABEL[v]}
               </button>
             ))}
           </nav>
@@ -62,6 +65,7 @@ export default function App() {
         {view === 'session' && activeList && (
           <Session list={activeList} settings={settings} onExit={() => setView('today')} />
         )}
+        {view === 'words' && <MyWords lists={lists} />}
         {view === 'lists' && (
           <Lists
             lists={lists}

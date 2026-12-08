@@ -1,8 +1,11 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { answerTimes } from '../db'
 import { countDue, newWordsLeftToday } from '../lib/queue'
 import { describeNextDue } from '../lib/scheduler'
 import { listStats } from '../lib/stats'
+import { streakStatus } from '../lib/streak'
 import type { Settings, WordList } from '../lib/types'
+import { CampfireView } from './CampfireView'
 import { ProgressBar } from './ProgressBar'
 import { useListData } from './useListData'
 
@@ -17,7 +20,10 @@ interface Props {
 
 export default function Today({ lists, activeList, settings, onPickList, onStart, onGoToLists }: Props) {
   const { data } = useListData(activeList?.id)
+  const [times, setTimes] = useState<number[] | null>(null)
+  useEffect(() => void answerTimes().then(setTimes), [])
   const now = new Date()
+  const streak = times ? streakStatus(times, now) : null
   const due = data ? countDue(data.cards, now) : 0
   const unseen = data ? data.words.filter((w) => w.introducedAt === undefined).length : 0
   const newLeft = data ? Math.min(unseen, newWordsLeftToday(data.words, settings.newPerDay, now)) : 0
@@ -49,6 +55,13 @@ export default function Today({ lists, activeList, settings, onPickList, onStart
 
   return (
     <>
+      {streak && (
+        <div className="card streak-card" data-state={streak.state}>
+          <CampfireView className="fire-big" state={streak.state} streak={Math.max(1, streak.streak)} />
+          <div className="streak-num">{streak.streak}<small>day streak</small></div>
+        </div>
+      )}
+
       <div className="card">
         <div className="row spread">
           <h2 style={{ margin: 0 }}>Today</h2>
@@ -67,7 +80,7 @@ export default function Today({ lists, activeList, settings, onPickList, onStart
         </div>
 
         {canStudy ? (
-          <button className="primary big" onClick={onStart}>Start studying <kbd style={{ marginLeft: 6 }}>Enter</kbd></button>
+          <button className="primary big" onClick={onStart}>Start studying</button>
         ) : data && data.words.length === 0 ? (
           <p>This list is empty. <button className="link" onClick={onGoToLists}>Add words</button></p>
         ) : (

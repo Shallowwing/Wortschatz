@@ -62,20 +62,46 @@ export async function deleteList(id: number) {
   })
 }
 
-/** Add words to a list, skipping ones already in it (same article + word). Returns how many were added. */
-export async function addWords(listId: number, words: WordInput[]): Promise<{ added: number; skipped: number }> {
+/**
+ * Add words to a list. A word already in the list (same article + word) is not duplicated;
+ * instead its details are refreshed from the import (progress is kept), which is how a
+ * re-imported list picks up new columns such as word type or translations.
+ */
+export async function addWords(
+  listId: number,
+  words: WordInput[],
+): Promise<{ added: number; updated: number; skipped: number }> {
   const existing = await db.words.where('listId').equals(listId).toArray()
   const key = (w: WordInput) => `${w.article}|${w.german}`.toLowerCase()
-  const seen = new Set(existing.map(key))
+  const byKey = new Map(existing.map((w) => [key(w), w]))
+  const seen = new Set<string>()
   const fresh: Word[] = []
+  const changed: Word[] = []
   for (const w of words) {
-    if (seen.has(key(w))) continue
-    seen.add(key(w))
-    fresh.push({ ...w, listId })
+    const k = key(w)
+    if (seen.has(k)) continue
+    seen.add(k)
+    const old = byKey.get(k)
+    if (!old) {
+      fresh.push({ ...w, listId })
+      continue
+    }
+    const patch: Partial<WordInput> = {}
+    for (const field of CONTENT_FIELDS) {
+      const v = w[field]
+      if (v && v !== old[field]) patch[field] = v
+    }
+    if (Object.keys(patch).length) changed.push({ ...old, ...patch })
   }
-  await db.words.bulkAdd(fresh)
-  return { added: fresh.length, skipped: words.length - fresh.length }
+  await db.transaction('rw', db.words, async () => {
+    await db.words.bulkAdd(fresh)
+    await db.words.bulkPut(changed)
+  })
+  return { added: fresh.length, updated: changed.length, skipped: words.length - fresh.length - changed.length }
 }
+
+/** Fields an import may fill in or refresh on an existing word. */
+const CONTENT_FIELDS = ['plural', 'meaning', 'example', 'notes', 'type', 'exampleEn'] as const
 
 export async function updateWord(id: number, patch: Partial<WordInput>) {
   await db.words.update(id, patch)
@@ -110,6 +136,11 @@ export async function recordReview(card: SkillCard, rating: Grade, answer: strin
     await db.logs.add({ cardId: card.id!, wordId: card.wordId, skill: card.skill, rating, at: now.getTime(), answer })
   })
   return updated
+}
+
+/** When every card was answered, oldest first. The streak is worked out from these. */
+export async function answerTimes(): Promise<number[]> {
+  return (await db.logs.orderBy('at').keys()) as number[]
 }
 
 // ---- backup ----

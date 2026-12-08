@@ -8,6 +8,7 @@ describe('parseWordCsv', () => {
     expect(words).toHaveLength(2)
     expect(words[0]).toMatchObject({ german: 'Tisch', article: 'der', plural: 'Tische', meaning: 'table' })
     expect(words[1].notes).toBe('fährt ab, fuhr ab, ist abgefahren')
+    expect(words[1]).toMatchObject({ type: 'verb', exampleEn: 'The bus left early today.' })
   })
 
   it('reports bad rows with line numbers instead of dropping them silently', () => {
@@ -27,7 +28,7 @@ describe('parseWordCsv', () => {
   it('accepts a header in any case, a BOM, and missing optional columns', () => {
     const { words, errors } = parseWordCsv('﻿German,Meaning\nlaufen,to run\n')
     expect(errors).toEqual([])
-    expect(words[0]).toEqual({ german: 'laufen', article: '', plural: '', meaning: 'to run', example: '', notes: '' })
+    expect(words[0]).toEqual({ german: 'laufen', article: '', plural: '', meaning: 'to run', example: '', notes: '', type: '', exampleEn: '' })
   })
 
   it('round-trips through wordsToCsv, including commas and quotes', () => {

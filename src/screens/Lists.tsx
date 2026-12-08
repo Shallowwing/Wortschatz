@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { addWords, createList, deleteList, deleteWord, renameList, updateWord } from '../db'
 import { CSV_TEMPLATE, parseWordCsv, wordsToCsv, type CsvRowError } from '../lib/csv'
 import { downloadText } from '../lib/download'
 import { loose } from '../lib/normalize'
 import { listStats } from '../lib/stats'
-import type { Article, Word, WordInput, WordList } from '../lib/types'
+import { WORD_TYPES, type Article, type Word, type WordInput, type WordList } from '../lib/types'
+import { wordType } from '../lib/content'
 import { ProgressBar } from './ProgressBar'
 import { useListData } from './useListData'
 
@@ -16,40 +17,36 @@ interface Props {
 }
 
 export default function Lists({ lists, activeListId, onChanged, onStudy }: Props) {
-  const [openId, setOpenId] = useState<number | undefined>(activeListId ?? lists[0]?.id)
-  const [newName, setNewName] = useState('')
+  // nothing is expanded until a list is picked
+  const [openId, setOpenId] = useState<number | undefined>()
+  const [adding, setAdding] = useState(lists.length === 0)
   const open = lists.find((l) => l.id === openId)
 
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const id = await createList(newName)
-    setNewName('')
+  const opened = async (id: number) => {
     await onChanged()
+    setAdding(false)
     setOpenId(id)
   }
 
   return (
     <>
       <div className="card">
-        <h2>Word lists</h2>
-        {lists.length === 0 && <p className="muted">No lists yet. Import a CSV below or create an empty list.</p>}
+        <div className="row spread">
+          <h2 style={{ margin: 0 }}>Word lists</h2>
+          {!adding && <button onClick={() => setAdding(true)}>+ Add list</button>}
+        </div>
         {lists.length > 0 && (
-          <div className="row" style={{ marginBottom: 14 }}>
+          <div className="row" style={{ marginTop: 14 }}>
             {lists.map((l) => (
-              <button key={l.id} aria-current={l.id === openId ? 'true' : undefined}
-                className={l.id === openId ? 'primary' : ''} onClick={() => setOpenId(l.id)}>
+              <button key={l.id} aria-expanded={l.id === openId}
+                className={l.id === openId ? 'primary' : ''} onClick={() => setOpenId(l.id === openId ? undefined : l.id)}>
                 {l.name}{l.id === activeListId ? ' ★' : ''}
               </button>
             ))}
           </div>
         )}
-        <form className="row" onSubmit={create}>
-          <input type="text" placeholder="New list name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New list name" />
-          <button type="submit">Create list</button>
-        </form>
+        {adding && <AddList canCancel={lists.length > 0} onCancel={() => setAdding(false)} onCreated={opened} />}
       </div>
-
-      <ImportCsv lists={lists} onImported={async (id) => { await onChanged(); setOpenId(id) }} />
 
       {open && (
         <ListDetail
@@ -67,78 +64,79 @@ export default function Lists({ lists, activeListId, onChanged, onStudy }: Props
 
 // ---------------------------------------------------------------------------
 
-function ImportCsv({ lists, onImported }: {
-  lists: WordList[]; onImported(listId: number): Promise<void>
-}) {
-  const [file, setFile] = useState<File | null>(null)
-  const [target, setTarget] = useState<string>('new')
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<{ added: number; skipped: number; errors: CsvRowError[]; listName: string } | null>(null)
-  const [fatal, setFatal] = useState('')
+function AddList({ canCancel, onCancel, onCreated }: { canCancel: boolean; onCancel(): void; onCreated(id: number): Promise<void> }) {
+  const [name, setName] = useState('')
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await onCreated(await createList(name))
+  }
+  return (
+    <div className="add-list">
+      <form className="row" onSubmit={create}>
+        <input type="text" placeholder="New list name" value={name} onChange={(e) => setName(e.target.value)} aria-label="New list name" autoFocus />
+        <button type="submit" className="primary">Create list</button>
+        {canCancel && <button type="button" onClick={onCancel}>Cancel</button>}
+      </form>
+      <div className="row small muted" style={{ marginTop: 10 }}>
+        or make a list from a file: <ImportCsv onImported={onCreated} />
+        <button className="link" onClick={() => downloadText('wortschatz-template.csv', CSV_TEMPLATE, 'text/csv')}>CSV template</button>
+      </div>
+    </div>
+  )
+}
 
-  const run = async () => {
-    if (!file) return
+/**
+ * A single "Import CSV" button. Picking a file imports it straight away: into `listId`,
+ * or into a new list named after the file. The result shows next to the button.
+ */
+function ImportCsv({ listId, onImported }: { listId?: number; onImported(listId: number): Promise<void> }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean; errors?: CsvRowError[] } | null>(null)
+
+  const run = async (file: File) => {
     setBusy(true)
-    setResult(null)
-    setFatal('')
+    setMsg(null)
     try {
       const { words, errors } = parseWordCsv(await file.text())
-      if (!words.length) {
-        setFatal(errors.length ? 'No words could be imported.' : 'The file has no word rows.')
-        setResult({ added: 0, skipped: 0, errors, listName: '' })
-        return
-      }
-      const listId = target === 'new' ? await createList(file.name.replace(/\.csv$/i, '')) : Number(target)
-      const { added, skipped } = await addWords(listId, words)
-      const listName = target === 'new' ? file.name.replace(/\.csv$/i, '') : lists.find((l) => l.id === listId)?.name ?? ''
-      setResult({ added, skipped, errors, listName })
-      await onImported(listId)
+      if (!words.length) return setMsg({ text: errors.length ? 'No words could be imported.' : 'The file has no word rows.', bad: true, errors })
+      const id = listId ?? (await createList(file.name.replace(/\.csv$/i, '')))
+      const { added, updated } = await addWords(id, words)
+      const parts = [`Added ${added} word${added === 1 ? '' : 's'}`]
+      if (updated) parts.push(`updated ${updated} (progress kept)`)
+      if (errors.length) parts.push(`${errors.length} row${errors.length === 1 ? '' : 's'} skipped`)
+      setMsg({ text: parts.join(', ') + '.', errors })
+      await onImported(id)
     } catch (e) {
-      setFatal((e as Error).message)
+      setMsg({ text: (e as Error).message, bad: true })
     } finally {
       setBusy(false)
+      if (input.current) input.current.value = ''
     }
   }
 
   return (
-    <div className="card plain">
-      <h3>Import words from a CSV file</h3>
-      <p className="small muted">
-        Columns: <code>german, article, plural, meaning, example, notes</code>. Only <code>german</code> and <code>meaning</code> are required.{' '}
-        <button className="link" onClick={() => downloadText('wortschatz-template.csv', CSV_TEMPLATE, 'text/csv')}>Download a template</button>
-      </p>
-      <div className="row">
-        <input type="file" accept=".csv,text/csv" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); setFatal('') }} aria-label="CSV file" />
-        <label className="row" style={{ gap: 6 }}>
-          into
-          <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Import into">
-            <option value="new">a new list</option>
-            {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
-        </label>
-        <button className="primary" disabled={!file || busy} onClick={run}>{busy ? 'Importing…' : 'Import'}</button>
-      </div>
-      {fatal && <p className="notice bad">{fatal}</p>}
-      {result && result.added + result.skipped > 0 && (
-        <p className="notice">
-          Added {result.added} word{result.added === 1 ? '' : 's'} to “{result.listName}”.
-          {result.skipped ? ` Skipped ${result.skipped} already in the list.` : ''}
-          {result.errors.length ? ` ${result.errors.length} row${result.errors.length === 1 ? '' : 's'} had problems:` : ''}
-        </p>
-      )}
-      {result && result.errors.length > 0 && (
-        <ul className="errors">
-          {result.errors.slice(0, 100).map((e, i) => <li key={i}>Line {e.line}: {e.message}</li>)}
-          {result.errors.length > 100 && <li>…and {result.errors.length - 100} more.</li>}
+    <>
+      <input ref={input} type="file" accept=".csv,text/csv" hidden aria-label="CSV file"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void run(f) }} />
+      <button disabled={busy} onClick={() => input.current?.click()}
+        title="CSV columns: german, article, plural, meaning, example, notes, type, example_en. Words already in the list get their details updated and keep their progress.">
+        {busy ? 'Importing…' : 'Import CSV'}
+      </button>
+      {msg && <span className={`small ${msg.bad ? 'bad-text' : 'muted'}`}>{msg.text}</span>}
+      {msg?.errors && msg.errors.length > 0 && (
+        <ul className="errors" style={{ flexBasis: '100%' }}>
+          {msg.errors.slice(0, 100).map((e, i) => <li key={i}>Line {e.line}: {e.message}</li>)}
+          {msg.errors.length > 100 && <li>…and {msg.errors.length - 100} more.</li>}
         </ul>
       )}
-    </div>
+    </>
   )
 }
 
 // ---------------------------------------------------------------------------
 
-const EMPTY: WordInput = { german: '', article: '', plural: '', meaning: '', example: '', notes: '' }
+const EMPTY: WordInput = { german: '', article: '', plural: '', meaning: '', example: '', notes: '', type: '', exampleEn: '' }
 const PAGE = 50
 
 function ListDetail({ list, isActive, onStudy, onChanged, onDeleted }: {
@@ -190,6 +188,7 @@ function ListDetail({ list, isActive, onStudy, onChanged, onDeleted }: {
           onChange={(e) => { setQuery(e.target.value); setShown(PAGE) }} aria-label="Search words" />
         <div className="row">
           <button onClick={() => setEditing('new')}>+ Add word</button>
+          <ImportCsv listId={list.id} onImported={async () => { await reload(); await onChanged() }} />
           <button onClick={exportCsv} disabled={!data.words.length}>Export CSV</button>
           <button className="danger" onClick={remove}>Delete list</button>
         </div>
@@ -206,12 +205,12 @@ function ListDetail({ list, isActive, onStudy, onChanged, onDeleted }: {
 
       <table>
         <thead>
-          <tr><th>German</th><th>Meaning</th><th>Status</th><th /></tr>
+          <tr><th>German</th><th>Type</th><th>Meaning</th><th>Status</th><th /></tr>
         </thead>
         <tbody>
           {matches.slice(0, shown).map((w) =>
             editing === w.id ? (
-              <tr key={w.id}><td colSpan={4}>
+              <tr key={w.id}><td colSpan={5}>
                 <WordForm initial={w} onCancel={() => setEditing(null)} onSave={async (input) => {
                   await updateWord(w.id!, input)
                   setEditing(null)
@@ -247,6 +246,7 @@ function WordRow({ word, status, onEdit }: { word: Word; status: string; onEdit(
         <b>{word.article ? `${word.article} ` : ''}{word.german}</b>
         {word.plural && <span className="muted">, die {word.plural}</span>}
       </td>
+      <td className="small muted" style={{ textTransform: 'capitalize' }}>{wordType(word)}</td>
       <td>{word.meaning}</td>
       <td><span className={`status ${status}`}>{status}</span></td>
       <td><button className="link" onClick={onEdit}>Edit</button></td>
@@ -263,13 +263,14 @@ function WordForm({ initial, onSave, onCancel, onDelete }: {
   const [w, setW] = useState<WordInput>({
     german: initial.german, article: initial.article, plural: initial.plural,
     meaning: initial.meaning, example: initial.example, notes: initial.notes,
+    type: initial.type ?? '', exampleEn: initial.exampleEn ?? '',
   })
   const [error, setError] = useState('')
   const set = (k: keyof WordInput) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setW({ ...w, [k]: e.target.value })
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const clean = Object.fromEntries(Object.entries(w).map(([k, v]) => [k, v.trim()])) as unknown as WordInput
+    const clean = Object.fromEntries(Object.entries(w).map(([k, v]) => [k, (v ?? '').trim()])) as unknown as WordInput
     if (!clean.german || !clean.meaning) return setError('German word and meaning are required.')
     const err = await onSave(clean)
     if (err) setError(err)
@@ -287,7 +288,14 @@ function WordForm({ initial, onSave, onCancel, onDelete }: {
         <label style={{ flex: 1 }}><span>Plural</span><input type="text" lang="de" value={w.plural} onChange={set('plural')} style={{ width: '100%' }} /></label>
       </div>
       <label><span>Meaning (English)</span><input type="text" value={w.meaning} onChange={set('meaning')} style={{ width: '100%' }} /></label>
+      <label><span>Word type</span>
+        <select value={w.type} onChange={set('type')}>
+          <option value="">— (guess)</option>
+          {WORD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+      </label>
       <label><span>Example sentence</span><input type="text" lang="de" value={w.example} onChange={set('example')} style={{ width: '100%' }} /></label>
+      <label><span>Example in English</span><input type="text" value={w.exampleEn} onChange={set('exampleEn')} style={{ width: '100%' }} /></label>
       <label><span>Notes (verb forms, etc.)</span><input type="text" value={w.notes} onChange={set('notes')} style={{ width: '100%' }} /></label>
       {error && <p className="notice bad small">{error}</p>}
       <div className="row">

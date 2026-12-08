@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clozeExample, fullForm, pickDistractors } from './content'
+import { clozeExample, fullForm, pickDistractors, wordType } from './content'
 import type { Word } from './types'
 
 const w = (id: number, german: string, meaning: string, article: Word['article'] = ''): Word =>
@@ -16,8 +16,27 @@ describe('clozeExample', () => {
   it('keeps the rest of the sentence', () => {
     expect(clozeExample('Am Samstag spielen wir Tennis.', 'Tennis')).toMatch(/^Am Samstag spielen wir _+\.$/)
   })
+  it('for nouns, also hides the article before the blank so it is not repeated or given away', () => {
+    const out = clozeExample('Auf der Abbildung sehen Sie das Gerät.', 'Abbildung', 'die')
+    expect(out).toMatch(/^Auf _+ sehen Sie das Gerät\.$/)
+    expect(clozeExample('Die Abbildung ist klein.', 'Abbildung', 'die')).toMatch(/^_+ ist klein\.$/)
+    expect(clozeExample('Ich habe eine Abbildung.', 'Abbildung', 'die')).toMatch(/^Ich habe _+\.$/)
+  })
+  it('leaves articles alone for non-nouns', () => {
+    expect(clozeExample('Wir müssen die Straße überqueren.', 'überqueren')).toMatch(/die Straße/)
+  })
   it('handles umlaut variants and reflexive verbs', () => {
     expect(clozeExample('Du musst dich beeilen.', 'sich beeilen')).not.toMatch(/beeilen/)
+  })
+})
+
+describe('wordType', () => {
+  it('uses the stored type, otherwise guesses nouns and verbs', () => {
+    expect(wordType({ type: 'adverb', article: '', german: 'bald' })).toBe('adverb')
+    expect(wordType({ article: 'der', german: 'Tisch' })).toBe('noun')
+    expect(wordType({ article: '', german: 'sich beeilen' })).toBe('verb')
+    expect(wordType({ article: '', german: 'abfahren' })).toBe('verb')
+    expect(wordType({ article: '', german: 'schnell' })).toBe('')
   })
 })
 

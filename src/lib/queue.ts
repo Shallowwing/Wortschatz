@@ -54,3 +54,20 @@ export function countDue(cards: SkillCard[], now: Date): number {
   const t = now.getTime()
   return cards.filter((c) => c.fsrs.due.getTime() <= t).length
 }
+
+/** Steps a new word adds to a session: the "meet" card plus its three skill cards. */
+export const STEPS_PER_NEW_WORD = 4
+
+/**
+ * Rough count of the steps left in this session: cards due within the learn-ahead window,
+ * plus the new words still to be introduced today. Cards answered wrong come back, so the
+ * real number can grow as you go.
+ */
+export function estimateRemaining(args: { cards: SkillCard[]; words: Word[]; newPerDay: number; now: Date }): number {
+  const { cards, words, newPerDay, now } = args
+  const horizon = now.getTime() + LEARN_AHEAD_MS
+  const reviews = cards.filter((c) => c.fsrs.due.getTime() <= horizon).length
+  const unseen = words.filter((w) => w.introducedAt === undefined).length
+  const newWords = Math.min(unseen, newWordsLeftToday(words, newPerDay, now))
+  return reviews + newWords * STEPS_PER_NEW_WORD
+}

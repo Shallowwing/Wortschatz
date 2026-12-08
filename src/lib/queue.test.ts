@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newWordsLeftToday, pickNext } from './queue'
+import { estimateRemaining, LEARN_AHEAD_MS, newWordsLeftToday, pickNext } from './queue'
 import { newSkillCards } from './scheduler'
 import type { SkillCard, Word } from './types'
 
@@ -55,5 +55,26 @@ describe('pickNext', () => {
     const tomorrow = new Date('2026-12-08T09:00:00')
     const next = pickNext({ cards: [cardDue(1, tomorrow)], words: [word(1, 1)], newPerDay: 0, now })
     expect(next).toEqual({ kind: 'done', nextDue: tomorrow })
+  })
+})
+
+describe('estimateRemaining', () => {
+  it('counts due and soon-due cards, plus four steps per new word still to come', () => {
+    const due = cardDue(1, new Date(now.getTime() - 60_000))
+    const soon = cardDue(2, new Date(now.getTime() + 5 * 60_000))
+    const later = cardDue(3, new Date(now.getTime() + LEARN_AHEAD_MS + 60_000))
+    const words = [word(1, 1), word(2, 1), word(3, 1), word(4), word(5)]
+    // 2 cards within the window + 2 unseen words × (meet + 3 skills)
+    expect(estimateRemaining({ cards: [due, soon, later], words, newPerDay: 10, now })).toBe(2 + 8)
+  })
+
+  it('caps new words at the daily limit and at the words left in the list', () => {
+    const words = [word(1), word(2), word(3)]
+    expect(estimateRemaining({ cards: [], words, newPerDay: 1, now })).toBe(4)
+    expect(estimateRemaining({ cards: [], words, newPerDay: 10, now })).toBe(12)
+  })
+
+  it('is zero when nothing is left', () => {
+    expect(estimateRemaining({ cards: [], words: [word(1, 1)], newPerDay: 10, now })).toBe(0)
   })
 })

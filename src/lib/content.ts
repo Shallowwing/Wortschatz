@@ -42,7 +42,7 @@ export function shuffled<T>(items: T[], rand: () => number = Math.random): T[] {
  * Hide the word inside its example sentence so the sentence doesn't give the answer away.
  * Matches the word itself, inflected forms sharing its stem, and separable-verb parts.
  */
-export function clozeExample(example: string, german: string): string {
+export function clozeExample(example: string, german: string, article = ''): string {
   if (!example) return ''
   const core = german
     .replace(/\([^)]*\)/g, '')
@@ -54,7 +54,7 @@ export function clozeExample(example: string, german: string): string {
     const stem = l.replace(/(en|ern|eln|n|e)$/, '')
     return stem.length >= 4 ? stem : l
   })
-  return example.replace(/[\p{L}\p{N}-]+/gu, (tok) => {
+  const blanked = example.replace(/[\p{L}\p{N}-]+/gu, (tok) => {
     const t = loose(tok)
     // Also try without a participle "ge" (abgefahren → abfahren, gemacht → macht).
     const variants = [t, t.replace('ge', '')]
@@ -63,6 +63,31 @@ export function clozeExample(example: string, german: string): string {
     )
     return hit ? '_'.repeat(Math.max(3, Math.min(tok.length, 10))) : tok
   })
+  if (!article) return blanked
+  // For nouns, also hide the article in front of the blank: the learner types "die Abbildung",
+  // so "Auf der ___" would both repeat the article and give the gender away.
+  return blanked.replace(DETERMINER_BEFORE_BLANK, (_m, _det: string, blank: string) => '_'.repeat(Math.min(blank.length + 4, 14)))
+}
+
+const DETERMINER_BEFORE_BLANK =
+  /(?<![\p{L}])(der|die|das|den|dem|des|ein|eine|einen|einem|einer|eines|kein|keine|keinen|keinem|keiner|keines)\s+(_{3,})/giu
+
+/** The word type to show: the stored one, or a best guess for lists that don't have it. */
+export function wordType(w: Pick<Word, 'type' | 'article' | 'german'>): string {
+  if (w.type) return w.type
+  if (w.article) return 'noun'
+  const g = w.german.trim()
+  if (/^\(?sich\b/.test(g) || /^[a-zäöüß]+(en|ern|eln)$/.test(g)) return 'verb'
+  return ''
+}
+
+export function genderOf(article: Word['article']): string {
+  return article === 'der' ? 'masculine' : article === 'die' ? 'feminine' : article === 'das' ? 'neuter' : ''
+}
+
+/** "die Abbildung" — the dictionary form with its article, without the plural. */
+export function headword(w: Pick<Word, 'article' | 'german'>): string {
+  return w.article ? `${w.article} ${w.german}` : w.german
 }
 
 /** "der Tisch, die Tische" — the full noun card line. */

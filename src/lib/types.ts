@@ -4,6 +4,12 @@ export type Article = '' | 'der' | 'die' | 'das'
 export type Skill = 'recognize' | 'type' | 'speak'
 export const SKILLS: Skill[] = ['recognize', 'type', 'speak']
 
+/** Word types ("parts of speech") a word can be tagged with. */
+export const WORD_TYPES = [
+  'noun', 'verb', 'adjective', 'adverb', 'preposition', 'conjunction',
+  'pronoun', 'article', 'number', 'interjection', 'phrase', 'particle',
+] as const
+
 export interface WordList {
   id?: number
   name: string
@@ -18,6 +24,10 @@ export interface WordInput {
   meaning: string
   example: string
   notes: string
+  /** Word type, e.g. "noun", "verb" (see WORD_TYPES). Optional: older data and user lists may lack it. */
+  type?: string
+  /** English translation of the example sentence. */
+  exampleEn?: string
 }
 
 export interface Word extends WordInput {

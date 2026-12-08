@@ -1,0 +1,5 @@
+data-private/
+preview/
+node_modules/
+dist/
+.venv/
