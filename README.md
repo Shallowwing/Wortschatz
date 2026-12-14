@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:5173 in Chrome.
+Then open https://wwortschatz.vercel.app/ in any browser.
 
 ## Word lists
 
